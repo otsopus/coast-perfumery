@@ -5,6 +5,11 @@
 # working directory name when running `supabase init`.
 project_id = "PERFUME"
 
+[functions.fragrance-lookup]
+# The handler verifies the user with Auth, then checks private staff membership.
+# This also supports projects using the newer JWT signing keys.
+verify_jwt = false
+
 [api]
 enabled = true
 # Port to use for the API URL.

@@ -4,8 +4,9 @@ import { concentrations, effectiveNotes, formatPrice, genders, isOrderable, prof
 import type { StorefrontPerfume } from './catalog'
 import { Modal } from './Modal'
 import { RouteLink } from './navigation'
+import { FragranceCredit } from './FragranceCredit'
 
-const profileIcons = { Fresh: Droplets, Citrus: Sun, Floral: Flower2, Woody: Leaf }
+const profileIcons: Partial<Record<(typeof profiles)[number], typeof Leaf>> = { Fresh: Droplets, Citrus: Sun, Floral: Flower2, Woody: Leaf, Amber: Sun, Aquatic: Droplets, Green: Leaf }
 
 function matchesChoice(params: URLSearchParams, key: string, candidates: string[]) {
   const choices = params.getAll(key)
@@ -37,6 +38,7 @@ function PerfumeCard({ perfume, variants, orderable, price }: {
       <div className="card-copy">
         <p className="eyebrow">{perfume.brand}</p>
         <h2>{perfume.name}</h2>
+        {!!perfume.importSources?.length && <FragranceCredit />}
         <p className="card-concentration">{variants.map(({ concentration }) => concentration).join(' · ')}</p>
         <div className="card-bottom">
           <span>{orderable.length ? <>From <strong>{formatPrice(price)}</strong></> : 'Unavailable'}</span>
@@ -144,7 +146,7 @@ export function ShopPage({ catalog, status, onRetry }: {
           <div id="scent-profiles" className="profile-list flex flex-wrap gap-2" aria-label="Scent profiles" role="group" tabIndex={-1}>
             <button type="button" className="chip" aria-pressed={!params.has('profile')} onClick={() => setParam('profile', '')}>All scents</button>
             {profiles.map((profile) => {
-              const Icon = profileIcons[profile]
+              const Icon = profileIcons[profile] ?? Leaf
               return (
                 <button type="button" className="chip" aria-pressed={params.getAll('profile').includes(profile)} onClick={() => toggleParam('profile', profile)} key={profile}>
                   <Icon size={16} aria-hidden="true" /> {profile}
