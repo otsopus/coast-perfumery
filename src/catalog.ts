@@ -3,18 +3,17 @@ import floral from './assets/floral.jpg'
 import fresh from './assets/fresh.jpg'
 import woody from './assets/woody.jpg'
 
-import type { ImportSource, ScentProfile } from '../supabase/functions/_shared/fragrance'
-export { profiles } from '../supabase/functions/_shared/fragrance'
+import type { Concentration, ImportSource, ScentProfile } from '../supabase/functions/_shared/fragrance'
+export { concentrations, profiles } from '../supabase/functions/_shared/fragrance'
 
 type Profile = ScentProfile
 export type Notes = readonly [top: string[], middle: string[], base: string[]]
-export const concentrations = ['EDT', 'EDP', 'Extrait'] as const
 export const genders = ['Unisex', 'Feminine', 'Masculine'] as const
 export const defaultOccasions = ['Everyday', 'Office', 'Date night', 'Special occasion']
 
 export type Variant = {
   id: string
-  concentration: (typeof concentrations)[number]
+  concentration: Concentration
   notes?: Notes
   description?: string
   images?: string[]

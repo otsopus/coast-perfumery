@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { applySelectedFields, defaultImportFields, lookupUrl, mapConcentration, mapProfile, normalizeFragrance, normalizeLookup, parseLookupRequest, profiles } from '../supabase/functions/_shared/fragrance.ts'
+import { applySelectedFields, concentrationKey, concentrationOptions, concentrationsMatch, defaultImportFields, lookupUrl, mapConcentration, mapProfile, normalizeFragrance, normalizeLookup, parseLookupRequest, profiles } from '../supabase/functions/_shared/fragrance.ts'
 import { createLookupHandler } from '../supabase/functions/fragrance-lookup/handler.ts'
 
 const record = {
@@ -29,12 +29,67 @@ test('maps expanded families without forcing unfamiliar families into Fresh', ()
   assert.equal(mapProfile('constructor'), undefined)
   assert.equal(new Set(profiles).size, 16)
 })
-test('matches actual concentrations and never treats Parfum or Elixir as Extrait', () => {
+
+test('unrecognized family prefixes fall back to the next recognized word', () => {
+  for (const [family, profile] of [
+    ['tea musky', 'Musky'], ['vetiver woody', 'Woody'], ['Tea-Musky', 'Musky'],
+    ['vetiver / woody', 'Woody'], ['  tea, musky  ', 'Musky'], ['tea soft musky', 'Musky'],
+    ['white floral', 'Floral'], ['tea Fougère', 'Fougère'],
+  ]) assert.equal(mapProfile(family), profile, family)
+  assert.equal(mapProfile('Amber woody'), 'Amber')
+  assert.equal(mapProfile('Woody musky'), 'Woody')
+  assert.equal(mapProfile('tea vetiver'), undefined)
+  assert.equal(mapProfile(''), undefined)
+  assert.equal(mapProfile('constructor woody'), 'Woody')
+})
+test('matches actual concentrations and keeps Elixir distinct from Extrait', () => {
   assert.equal(mapConcentration('eau de parfum'), 'EDP')
   assert.equal(mapConcentration('Extrait de Parfum'), 'Extrait')
-  assert.equal(mapConcentration('Parfum'), undefined)
-  assert.equal(mapConcentration('Elixir'), undefined)
+  assert.equal(mapConcentration('Parfum'), 'Parfum')
+  assert.equal(mapConcentration('Elixir'), 'Elixir')
+  assert.equal(mapConcentration(' ELIXIR '), 'Elixir')
+  assert.equal(mapConcentration('Unknown concentration'), undefined)
 })
+test('recognizes abbreviations, punctuation and full concentration labels', () => {
+  const aliases = [
+    ['EDT', 'EDT'], ['EdT', 'EDT'], ['E.D.T.', 'EDT'], ['eau de toilette', 'EDT'],
+    ['Eau de Toilette (EDT)', 'EDT'], ['EDT (Eau de Toilette)', 'EDT'], ['Eau de Toilette Spray', 'EDT'],
+    ['E.D.P.', 'EDP'], ['Eau de Parfum (EDP)', 'EDP'], ['eau de cologne', 'EDC'], ['EdC', 'EDC'],
+    ['Parfum', 'Parfum'], ['Pure Perfume', 'Parfum'], ['extrait de parfum', 'Extrait'],
+    ['eau fraiche', 'Eau Fraîche'], ['EAU FRAÎCHE', 'Eau Fraîche'], ['Parfum de Toilette', 'PDT'],
+    ['Esprit de Parfum', 'Esprit de Parfum'], ['Eau de Parfum Intense', 'EDP Intense'],
+    ['Eau de Toilette Intense', 'EDT Intense'], ['Perfume Oil', 'Perfume Oil'], ['Ittar', 'Attar'],
+  ]
+  for (const [input, expected] of aliases) assert.equal(mapConcentration(input), expected, input)
+})
+
+test('preserves unfamiliar labels and modifiers instead of rejecting or substituting them', () => {
+  for (const label of ['Eau de Senteur', 'Parfum Absolu', 'EDP Extreme', 'Elixir Intense', 'Brand Special Concentrate', 'Body Mist', 'Solid Perfume']) {
+    assert.equal(mapConcentration(label), label)
+    assert.ok(concentrationsMatch(label, `  ${label.toUpperCase()}  `))
+  }
+  for (const [first, second] of [['Parfum', 'Extrait'], ['EDT', 'EDP'], ['EDP Intense', 'EDP'], ['Elixir', 'Extrait'], ['Parfum Absolu', 'Parfum']]) {
+    assert.equal(concentrationsMatch(first, second), false)
+  }
+  assert.ok(concentrationsMatch('Eau de Cologne', 'EDC'))
+  assert.ok(concentrationsMatch('e.d.t.', 'EDT'))
+})
+
+test('blank, placeholder, oversized and control-character concentrations need manual review', () => {
+  for (const label of ['', '  ', 'Unknown', 'N/A', 'Unspecified', 'x'.repeat(81), 'EDT\u0000', 'EDT\n']) assert.equal(mapConcentration(label), undefined)
+  assert.equal(concentrationsMatch('', ''), false)
+  assert.equal(concentrationsMatch(undefined, 'EDT'), false)
+})
+
+test('custom concentration choices appear in filters and aliases do not create duplicates', () => {
+  const options = concentrationOptions(['Eau de Cologne', 'edc', 'Brand Special Concentrate', 'brand special concentrate', 'N/A'])
+  assert.ok(options.includes('Parfum') && options.includes('EDC') && options.includes('EDT'))
+  assert.ok(options.includes('Brand Special Concentrate'))
+  assert.equal(options.filter((value) => concentrationKey(value) === 'edc').length, 1)
+  assert.equal(options.filter((value) => concentrationKey(value) === 'brand special concentrate').length, 1)
+  assert.ok(!options.includes('N/A'))
+})
+
 test('normalizes notes, occasions and audience while keeping missing pyramids absent', () => {
   const suggestion = normalizeFragrance(record)
   assert.deepEqual(suggestion.notes, [['Bergamot'], ['Lavender'], ['Vanilla', 'Labdanum']])
@@ -120,6 +175,35 @@ test('shared cache prevents repeat upstream calls', async () => {
   assert.equal(calls.fetch, 0)
   assert.equal(calls.writes, 0)
 })
+
+test('Sauvage Elixir can import its notes and description only into an Elixir variant', () => {
+  const elixir = normalizeFragrance({ ...record, id: 'dior-sauvage-elixir', name: 'Sauvage Elixir', concentration: 'Elixir' })
+  assert.equal(elixir.supportedConcentration, 'Elixir')
+  for (const target of ['EDT', 'EDP', 'Extrait', 'Elixir']) {
+    const patch = applySelectedFields(empty, elixir, ['description', 'top'], target === elixir.supportedConcentration)
+    assert.deepEqual(patch, target === 'Elixir' ? { description: record.character, top: 'Bergamot' } : {})
+  }
+})
+
+test('cached Elixir results use the current mapping without waiting for cache expiry', async () => {
+  const elixir = normalizeFragrance({ ...record, id: 'dior-sauvage-elixir', concentration: 'Elixir' })
+  delete elixir.supportedConcentration // Snapshot cached before Elixir was supported.
+  const { handler, calls } = setup({ readCache: async () => ({ results: [elixir], relaxed: false }) })
+  const response = await handler(post({ kind: 'search', query: 'Sauvage Elixir' }))
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).results[0].supportedConcentration, 'Elixir')
+  assert.equal(calls.fetch, 0)
+})
+test('cached Parfum, EDC and custom labels become importable without losing their identity', async () => {
+  const cached = ['Parfum', 'eau de cologne', 'Brand Special Concentrate'].map((concentration, index) => ({ ...normalizeFragrance(record), id: `custom-${index}`, concentration, supportedConcentration: undefined }))
+  const { handler, calls } = setup({ readCache: async () => ({ results: cached, relaxed: false }) })
+  const response = await handler(post({ kind: 'search', query: 'Example perfume' }))
+  const { results } = await response.json()
+  assert.deepEqual(results.map((item) => item.supportedConcentration), ['Parfum', 'EDC', 'Brand Special Concentrate'])
+  assert.deepEqual(results.map((item) => item.concentration), ['Parfum', 'eau de cologne', 'Brand Special Concentrate'])
+  assert.equal(calls.fetch, 0)
+})
+
 test('cache misses fetch validated results and cache them', async () => {
   const { handler, calls } = setup()
   const response = await handler(post({ kind: 'search', query: 'Sauvage' }))
@@ -127,6 +211,30 @@ test('cache misses fetch validated results and cache them', async () => {
   assert.deepEqual(await response.json(), result)
   assert.equal(calls.fetch, 1)
   assert.equal(calls.writes, 1)
+})
+
+test('old cached families receive the current profile mapping before returning to the editor', async () => {
+  const cached = [
+    { ...normalizeFragrance(record), id: 'tea-example', family: 'tea musky', profile: undefined },
+    { ...normalizeFragrance(record), id: 'vetiver-example', family: 'vetiver woody', profile: undefined },
+  ]
+  const { handler, calls } = setup({ readCache: async () => ({ results: cached, relaxed: false }) })
+  const response = await handler(post({ kind: 'search', query: 'Example perfume' }))
+  assert.equal(response.status, 200)
+  assert.deepEqual((await response.json()).results.map((item) => item.profile), ['Musky', 'Woody'])
+  assert.equal(calls.fetch, 0)
+})
+
+test('unsupported brand coverage is explained separately from provider outages', async () => {
+  const { handler, calls } = setup({ fetch: async () => Response.json({ error: {
+    code: 'invalid_request', message: 'That is not covered by the 10ML Fragrance Index. Use search_perfumes to browse perfumes or list_houses to browse houses.',
+  } }, { status: 400 }) })
+  const response = await handler(post({ kind: 'search', query: 'Chanel' }))
+  assert.equal(response.status, 400)
+  assert.match((await response.json()).error, /brand or perfume is not covered by 10ML/)
+  assert.equal(calls.writes, 0)
+  const otherError = setup({ fetch: async () => Response.json({ error: { code: 'invalid_request', message: 'Other error' } }, { status: 400 }) })
+  assert.equal((await otherError.handler(post({ kind: 'search', query: 'Dior' }))).status, 502)
 })
 test('cache failures do not break the lookup', async () => {
   const { handler, calls } = setup({ readCache: async () => { throw Error('offline') }, writeCache: async () => { throw Error('offline') } })

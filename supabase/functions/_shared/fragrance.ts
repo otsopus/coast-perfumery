@@ -1,13 +1,16 @@
 // Shared by the Edge Function and admin UI. Treat provider responses as untrusted.
 export const profiles = ['Fresh', 'Citrus', 'Floral', 'Woody', 'Amber', 'Gourmand', 'Fruity', 'Aquatic', 'Green', 'Aromatic', 'Spicy', 'Leather', 'Chypre', 'Fougère', 'Musky', 'Powdery'] as const
 export type ScentProfile = (typeof profiles)[number]
+// Presets are suggestions, not a closed list: houses also use their own labels.
+export const concentrations = ['EDT', 'EDP', 'Parfum', 'Extrait', 'Elixir', 'EDC', 'Eau Fraîche', 'PDT', 'Esprit de Parfum', 'EDT Intense', 'EDP Intense', 'Parfum Intense', 'Extrait Intense', 'Cologne Intense', 'Perfume Oil', 'Attar'] as const
+export type Concentration = string
 export type ImportField = 'name' | 'brand' | 'profile' | 'gender' | 'occasions' | 'description' | 'top' | 'middle' | 'base'
 export type ImportSource = {
   provider: '10ml'; id: string; url: string; importedAt: string; concentration: string; fields: ImportField[]
 }
 export type FragranceSuggestion = {
   id: string; name: string; brand: string; family: string; concentration: string
-  supportedConcentration?: 'EDT' | 'EDP' | 'Extrait'
+  supportedConcentration?: Concentration
   profile?: ScentProfile; gender?: 'Unisex' | 'Feminine' | 'Masculine'
   description: string; notes?: [string[], string[], string[]]; occasions: string[]
 }
@@ -26,8 +29,9 @@ function tags(value: unknown): string[] {
 }
 
 export function mapProfile(family: string): ScentProfile | undefined {
-  // Use the family head, rather than an arbitrary note or secondary accord.
-  const head = family.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[\s/-]+/)[0]
+  // Keep the first recognized family word as the primary profile. Descriptive
+  // prefixes (for example tea or vetiver) must not hide a later known family.
+  const words = family.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z]+/)
   const families: Record<string, ScentProfile> = {
     fresh: 'Fresh', citrus: 'Citrus', floral: 'Floral', woody: 'Woody', woods: 'Woody', oud: 'Woody',
     amber: 'Amber', oriental: 'Amber', gourmand: 'Gourmand', fruity: 'Fruity', fruit: 'Fruity',
@@ -35,16 +39,55 @@ export function mapProfile(family: string): ScentProfile | undefined {
     spicy: 'Spicy', spice: 'Spicy', leather: 'Leather', chypre: 'Chypre', fougere: 'Fougère',
     musk: 'Musky', musky: 'Musky', powdery: 'Powdery',
   }
-  return Object.hasOwn(families, head) ? families[head] : undefined
+  for (const word of words) {
+    if (Object.hasOwn(families, word)) return families[word]
+  }
+  return undefined
 }
 
 export function mapConcentration(value: string): FragranceSuggestion['supportedConcentration'] {
-  const concentration = value.trim().toLowerCase()
-  if (['edt', 'eau de toilette'].includes(concentration)) return 'EDT'
-  if (['edp', 'eau de parfum'].includes(concentration)) return 'EDP'
-  if (['extrait', 'extrait de parfum'].includes(concentration)) return 'Extrait'
-  // Parfum and Elixir are not assumed to be Extrait.
-  return undefined
+  if (typeof value !== 'string' || /[\u0000-\u001f\u007f]/.test(value)) return undefined
+  const label = value.normalize('NFKC').trim().replace(/\s+/g, ' ')
+  if (!label || label.length > 80) return undefined
+  const plain = label.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  if (['unknown', 'unknown concentration', 'unspecified', 'not specified', 'not available', 'n/a', 'na', 'none', 'null', '-', '—'].includes(plain)) return undefined
+  const key = plain.replace(/\s*\((?:ed[ctp]|pdt)\)\s*$/, '').replace(/\s+spray$/, '').replace(/[^a-z0-9]/g, '')
+  const aliases: Record<string, string> = {
+    edt: 'EDT', eaudetoilette: 'EDT', edteaudetoilette: 'EDT', eaudetoiletteedt: 'EDT',
+    edp: 'EDP', eaudeparfum: 'EDP', eaudeperfume: 'EDP', edpeaudeparfum: 'EDP', eaudeparfumedp: 'EDP',
+    edc: 'EDC', eaudecologne: 'EDC', cologne: 'EDC', edceaudecologne: 'EDC', eaudecologneedc: 'EDC',
+    parfum: 'Parfum', perfume: 'Parfum', pureparfum: 'Parfum', pureperfume: 'Parfum',
+    extrait: 'Extrait', extraitdeparfum: 'Extrait', extraitdeperfume: 'Extrait', perfumeextract: 'Extrait',
+    elixir: 'Elixir', eaufraiche: 'Eau Fraîche', pdt: 'PDT', parfumdetoilette: 'PDT',
+    espritdeparfum: 'Esprit de Parfum',
+    edtintense: 'EDT Intense', eaudetoiletteintense: 'EDT Intense',
+    edpintense: 'EDP Intense', eaudeparfumintense: 'EDP Intense',
+    parfumintense: 'Parfum Intense', perfumeintense: 'Parfum Intense',
+    extraitintense: 'Extrait Intense', extraitdeparfumintense: 'Extrait Intense',
+    cologneintense: 'Cologne Intense', eaudecologneintense: 'Cologne Intense',
+    perfumeoil: 'Perfume Oil', perfumoil: 'Perfume Oil', oilperfume: 'Perfume Oil',
+    attar: 'Attar', ittar: 'Attar',
+  }
+  // Preserve other names (including modifiers such as Absolu) for exact review.
+  return Object.hasOwn(aliases, key) ? aliases[key] : label
+}
+
+export function concentrationKey(value?: string): string {
+  return value ? mapConcentration(value)?.toLowerCase() ?? '' : ''
+}
+
+export function concentrationsMatch(first?: string, second?: string): boolean {
+  const key = concentrationKey(first)
+  return !!key && key === concentrationKey(second)
+}
+
+export function concentrationOptions(labels: readonly string[] = []): string[] {
+  const options = new Map<string, string>()
+  for (const label of [...concentrations, ...labels]) {
+    const name = mapConcentration(label)
+    if (name && !options.has(concentrationKey(name))) options.set(concentrationKey(name), name)
+  }
+  return [...options.values()]
 }
 
 export function normalizeFragrance(value: unknown): FragranceSuggestion | null {

@@ -25,6 +25,7 @@ export function ProductPage({ perfume, lines, limits, status, onRetry, onAdd }: 
   const [imageIndex, setImageIndex] = useState(0)
   const [feedback, setFeedback] = useState('')
   const variant = perfume.variants.find(({ id }) => id === variantId) ?? first
+  const notes = effectiveNotes(perfume, variant)
   const description = variant.description?.trim() || perfume.description.trim()
   const images = variant.images?.length ? variant.images : [perfume.image, ...(perfume.gallery ?? [])]
   const availableFor = (sizeId: string) => additionalQuantity(limits, lines, { perfumeId: perfume.id, variantId: variant.id, sizeId })
@@ -89,8 +90,8 @@ export function ProductPage({ perfume, lines, limits, status, onRetry, onAdd }: 
           <CartAvailabilityNotice status={status} onRetry={onRetry} />
           {status === 'ready' && maximum < 1 && !feedback && <p className="muted">Try another size or concentration, or adjust items already in your cart.</p>}
           {feedback && <div className="success-message" role="status"><Check size={18} /> <span>{feedback}</span> <RouteLink to="/cart">View cart</RouteLink></div>}
-          <dl className="notes-panel">{['Top', 'Middle', 'Base'].map((label, index) => (
-            <div key={label}><dt>{label} notes</dt><dd>{effectiveNotes(perfume, variant)[index].join(', ') || '—'}</dd></div>
+          <dl className="notes-panel" aria-label="Fragrance notes pyramid">{['Top', 'Middle', 'Base'].map((label, index) => (
+            <div className="notes-tier" key={label}><dt>{label} notes</dt><dd>{notes[index].join(', ') || '—'}</dd></div>
           ))}</dl>
           {!!perfume.importSources?.length && <FragranceCredit />}
         </section>
