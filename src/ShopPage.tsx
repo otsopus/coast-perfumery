@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { ChevronDown, Droplets, Flower2, Leaf, Search, SlidersHorizontal, Sun } from 'lucide-react'
 import { effectiveNotes, formatPrice, genders, isOrderable, profiles, startingPrice } from './catalog'
 import { concentrationOptions, concentrationsMatch } from '../supabase/functions/_shared/fragrance'
@@ -8,6 +8,75 @@ import { RouteLink } from './navigation'
 import { FragranceCredit } from './FragranceCredit'
 
 const profileIcons: Partial<Record<(typeof profiles)[number], typeof Leaf>> = { Fresh: Droplets, Citrus: Sun, Floral: Flower2, Woody: Leaf, Amber: Sun, Aquatic: Droplets, Green: Leaf }
+
+function ScentProfileDropdown({ selected, onToggle, onClear }: {
+  selected: string[]
+  onToggle: (profile: string) => void
+  onClear: () => void
+}) {
+  const [isOpen, setIsOpen] = useState(false)
+  const dropdown = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const menuId = useId()
+
+  function closeDropdown() {
+    setIsOpen(false)
+    trigger.current?.focus()
+  }
+
+  useEffect(() => {
+    if (!isOpen) return
+    function dismissOutside(event: PointerEvent) {
+      if (event.target instanceof Node && !dropdown.current?.contains(event.target)) setIsOpen(false)
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        closeDropdown()
+      }
+    }
+    function onKeyUp(event: KeyboardEvent) {
+      if (event.key === 'Tab' && !dropdown.current?.contains(document.activeElement)) setIsOpen(false)
+    }
+    document.addEventListener('pointerdown', dismissOutside)
+    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('keyup', onKeyUp)
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutside)
+      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('keyup', onKeyUp)
+    }
+  }, [isOpen])
+
+  return (
+    <div ref={dropdown} className="profile-dropdown" data-open={isOpen}>
+      <button ref={trigger} type="button" className="profile-select" aria-expanded={isOpen} aria-controls={menuId} onClick={() => setIsOpen((open) => !open)}>
+        <span>Scent profiles</span>
+        <span className="profile-selection">{selected.length === 0 ? 'All scents' : selected.length === 1 ? selected[0] : `${selected.length} selected`}</span>
+        <ChevronDown size={16} aria-hidden="true" />
+      </button>
+      {isOpen && <div className="profile-menu" id={menuId}>
+        <fieldset className="profile-options">
+          <legend className="sr-only">Choose one or more scent profiles</legend>
+          {profiles.map((profile) => {
+            const Icon = profileIcons[profile] ?? Leaf
+            return (
+              <label className="profile-option" key={profile}>
+                <input type="checkbox" checked={selected.includes(profile)} onChange={() => onToggle(profile)} />
+                <Icon size={16} aria-hidden="true" />
+                <span>{profile}</span>
+              </label>
+            )
+          })}
+        </fieldset>
+        <div className="profile-menu-actions">
+          <button type="button" className="text-button" disabled={selected.length === 0} onClick={onClear}>Clear selection</button>
+          <button type="button" className="secondary-button" onClick={closeDropdown}>Done</button>
+        </div>
+      </div>}
+    </div>
+  )
+}
 
 function matchesChoice(params: URLSearchParams, key: string, candidates: string[]) {
   const choices = params.getAll(key)
@@ -144,16 +213,8 @@ export function ShopPage({ catalog, status, onRetry }: {
             </div>
           </div>
 
-          <div id="scent-profiles" className="profile-list flex flex-wrap gap-2" aria-label="Scent profiles" role="group" tabIndex={-1}>
-            <button type="button" className="chip" aria-pressed={!params.has('profile')} onClick={() => setParam('profile', '')}>All scents</button>
-            {profiles.map((profile) => {
-              const Icon = profileIcons[profile] ?? Leaf
-              return (
-                <button type="button" className="chip" aria-pressed={params.getAll('profile').includes(profile)} onClick={() => toggleParam('profile', profile)} key={profile}>
-                  <Icon size={16} aria-hidden="true" /> {profile}
-                </button>
-              )
-            })}
+          <div id="scent-profiles" className="profile-list" tabIndex={-1}>
+            <ScentProfileDropdown selected={params.getAll('profile')} onToggle={(profile) => toggleParam('profile', profile)} onClear={() => setParam('profile', '')} />
           </div>
 
           <div className="catalog-toolbar">

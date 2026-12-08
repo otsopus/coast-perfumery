@@ -228,10 +228,24 @@ a { color: inherit; }
 .filter-button:hover { background: var(--teal); }
 .filter-count { padding: 1px 7px; border-radius: 20px; background: var(--sea); color: var(--ink); font-size: .8rem; }
 .profile-list { margin-bottom: 17px; scroll-margin-top: 16px; }
+.profile-dropdown { position: relative; width: min(100%, 320px); }
+.profile-select { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 9px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; font-size: .875rem; font-weight: 600; text-align: left; cursor: pointer; }
+.profile-select:hover, .profile-dropdown[data-open="true"] .profile-select { border-color: var(--teal); }
+.profile-selection { min-width: 0; margin-left: auto; color: var(--muted); font-size: .8rem; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-select > svg { flex: none; transition: transform .15s; }
+.profile-dropdown[data-open="true"] .profile-select > svg { transform: rotate(180deg); }
+.profile-menu { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; width: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 12px 28px rgb(16 44 73 / 12%); }
+.profile-options { max-height: min(280px, 45dvh); overflow-y: auto; overscroll-behavior: contain; padding: 6px; }
+.profile-option { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 10px; border-radius: 7px; font-size: .875rem; cursor: pointer; }
+.profile-option:hover, .profile-option:has(input:checked) { background: var(--sea); }
+.profile-option input { flex: none; width: 17px; height: 17px; accent-color: var(--teal); }
+.profile-option svg { flex: none; color: var(--teal); }
+.profile-menu-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.profile-menu-actions .text-button { min-height: 44px; font-size: .8rem; }
+.profile-menu-actions .text-button:disabled { opacity: .45; cursor: default; }
 .chip { display: inline-flex; align-items: center; gap: 7px; min-height: 42px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 100px; background: #fff; font-weight: 600; font-size: .875rem; }
 .chip:hover { border-color: var(--teal); }
 .chip[aria-pressed="true"] { border-color: var(--teal); background: var(--sea); color: var(--ink); }
-.profile-list .chip[aria-pressed="true"] { background: var(--ink); color: #fff; }
 .catalog-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-block: 7px 14px; }
 .result-info, .sort-control { font-size: .875rem; color: var(--muted); }
 .text-button { color: var(--teal); text-decoration: underline; text-underline-offset: 3px; font-weight: 700; }
