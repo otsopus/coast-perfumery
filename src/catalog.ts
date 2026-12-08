@@ -3,9 +3,10 @@ import floral from './assets/floral.jpg'
 import fresh from './assets/fresh.jpg'
 import woody from './assets/woody.jpg'
 
-export const profiles = ['Fresh', 'Citrus', 'Floral', 'Woody'] as const
+import type { ImportSource, ScentProfile } from '../supabase/functions/_shared/fragrance'
+export { profiles } from '../supabase/functions/_shared/fragrance'
 
-type Profile = (typeof profiles)[number]
+type Profile = ScentProfile
 export type Notes = readonly [top: string[], middle: string[], base: string[]]
 export const concentrations = ['EDT', 'EDP', 'Extrait'] as const
 export const genders = ['Unisex', 'Feminine', 'Masculine'] as const
@@ -35,6 +36,7 @@ export type Perfume = {
   occasions: string[]
   available: boolean
   variants: Variant[]
+  importSources?: ImportSource[]
 }
 
 export type StorefrontVariant = Omit<Variant, 'remainingMl' | 'sizes'> & {

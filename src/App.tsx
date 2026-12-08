@@ -13,6 +13,7 @@ import { emptyCheckout } from './order'
 import type { CartSnapshot } from './storefrontCatalog'
 import logo from './assets/shop-logo.jpg'
 import coralStillLife from './assets/coral-still-life.png'
+import { FragranceCredit } from './FragranceCredit'
 
 const AdminWorkspace = lazy(() => import('./AdminWorkspace'))
 const catalogQueryKeys = ['q', 'sort', 'profile', 'availability', 'note', 'concentration', 'gender', 'occasion', 'maxPrice']
@@ -226,6 +227,7 @@ export function App() {
         <div className="footer-brand">
           <span>Coast Perfumery Manila</span>
           <StorefrontLinks group="social" />
+          {(snapshot?.catalog ?? catalog).some((listing) => listing.importSources?.length) && <FragranceCredit />}
         </div>
         <img className="footer-coral" src={coralStillLife} alt="" width="450" height="300" loading="lazy" />
         <div className="footer-links"><RouteLink to="/shop">Browse fragrances</RouteLink><RouteLink to="/admin/login">Staff sign-in</RouteLink></div>

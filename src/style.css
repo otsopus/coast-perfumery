@@ -519,6 +519,29 @@ body:has(.modal[open]) { overflow: hidden; }
 .editor-overrides summary { font-weight: 700; cursor: pointer; }
 .editor-overrides > :not(summary) { margin-top: 10px; }
 
+.fragrance-credit { color: var(--muted); font-size: .875rem; margin-top: 8px; }
+.fragrance-credit a { text-decoration: underline; text-underline-offset: 3px; }
+.lookup-search { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+.lookup-search .field { flex: 1; min-width: min(220px, 100%); }
+.lookup-search .text-button { padding-block: 10px; }
+.lookup-results, .lookup-preview { display: grid; gap: 10px; min-width: 0; }
+.lookup-result { display: grid; gap: 5px; text-align: left; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; overflow-wrap: anywhere; }
+.lookup-result span { font-size: .875rem; color: var(--muted); }
+.lookup-result:hover:enabled, .lookup-result[aria-pressed="true"] { border-color: var(--teal); background: #f1f7f7; }
+.lookup-result:disabled { opacity: .6; cursor: wait; }
+.lookup-preview { border-top: 1px solid var(--line); padding-top: 16px; }
+.lookup-preview h3 { font-weight: 700; }
+.lookup-preview > .secondary-button, .lookup-results > .text-button { justify-self: start; }
+.lookup-table-wrap { overflow-x: auto; }
+.lookup-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.lookup-table th, .lookup-table td { text-align: left; vertical-align: top; padding: 10px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; min-width: 140px; max-width: 300px; white-space: pre-wrap; }
+.lookup-table thead { background: #f1f7f7; }
+.lookup-table label { display: flex; align-items: start; gap: 8px; cursor: pointer; }
+.lookup-table input { margin-top: 3px; accent-color: var(--teal); }
+.import-history { display: grid; gap: 8px; font-size: .875rem; }
+.import-history summary { cursor: pointer; font-weight: 700; }
+.import-history li { margin-top: 6px; overflow-wrap: anywhere; }
+
 @keyframes page-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes count-in { from { transform: scale(.72); } to { transform: scale(1); } }
 @keyframes photo-in { from { opacity: .45; } to { opacity: 1; } }

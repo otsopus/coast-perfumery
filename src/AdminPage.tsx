@@ -8,6 +8,7 @@ import { Modal } from './Modal'
 import { adjustStaffStock, deleteStaffListing, saveStaffListing, setStaffAvailability } from './staffCatalog'
 import type { StaffCatalogData, StockSelection } from './staffCatalog'
 import type { StaffListing } from './supabase'
+import { FragranceCredit } from './FragranceCredit'
 
 function StockDialog({ selection, busy, saveError, onClose, onSave }: {
   selection: StockSelection; busy: boolean; saveError: string; onClose: () => void
@@ -128,6 +129,7 @@ export function AdminPage({ catalog, history, onChanged, onRefresh, onSignOut, s
     </nav>
     {feedback && <p className="success-message admin-feedback" role="status">{feedback}</p>}
     {(signOutError || (error && !stock && !deleting)) && <p className="field-error" role="alert">{signOutError || error}</p>}
+    {catalog.some((listing) => listing.importSources?.length) && <FragranceCredit />}
     {tab !== 'history' && <label className="search-box admin-search"><Search size={19} aria-hidden="true" /><span className="sr-only">Search listings</span><input type="search" placeholder="Perfume or brand" value={query} onChange={(event) => setQuery(event.target.value)} /></label>}
     {tab !== 'history' && !matches.length && <div className="empty-state"><h2>{catalog.length ? 'No matching listings' : 'The catalog is empty'}</h2>{query && <button className="text-button" type="button" onClick={() => setQuery('')}>Clear search</button>}</div>}
     {tab === 'listings' && matches.length > 0 && <div className="panel admin-table">

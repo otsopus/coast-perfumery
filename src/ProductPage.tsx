@@ -6,6 +6,7 @@ import { additionalQuantity } from './cart'
 import type { CartLimits, CartLine, CartStatus, ItemKey } from './cart'
 import { CartAvailabilityNotice } from './CartPage'
 import { RouteLink } from './navigation'
+import { FragranceCredit } from './FragranceCredit'
 
 export function ProductPage({ perfume, lines, limits, status, onRetry, onAdd }: {
   perfume: StorefrontPerfume
@@ -91,6 +92,7 @@ export function ProductPage({ perfume, lines, limits, status, onRetry, onAdd }: 
           <dl className="notes-panel">{['Top', 'Middle', 'Base'].map((label, index) => (
             <div key={label}><dt>{label} notes</dt><dd>{effectiveNotes(perfume, variant)[index].join(', ') || '—'}</dd></div>
           ))}</dl>
+          {!!perfume.importSources?.length && <FragranceCredit />}
         </section>
       </div>
     </main>

@@ -5,6 +5,10 @@ import { catalogImageUrl, concentrations, defaultOccasions, effectiveNotes, gend
 import type { Notes, Perfume, Variant } from './catalog'
 import { RequiredFieldsHint, RequiredLabel } from './FormLabels'
 import type { StaffListing, StaffListingDraft } from './supabase'
+import { FragranceImporter } from './FragranceImporter'
+import type { ImportValues } from './FragranceImporter'
+import { FragranceCredit } from './FragranceCredit'
+import type { FragranceSuggestion, ImportField } from '../supabase/functions/_shared/fragrance'
 
 type SizeDraft = { id: string; volume: string; price: string }
 type VariantDraft = {
@@ -103,8 +107,10 @@ export function AdminEditor({ perfume, catalog, busy, saveError, onSave, onCance
   const [description, setDescription] = useState(perfume?.description ?? '')
   const [profile, setProfile] = useState<Perfume['profile']>(perfume?.profile ?? 'Fresh')
   const [gender, setGender] = useState<Perfume['gender']>(perfume?.gender ?? 'Unisex')
+  const [touchedDefaults, setTouchedDefaults] = useState<ImportField[]>([])
   const [available, setAvailable] = useState(perfume?.available ?? true)
   const [published, setPublished] = useState(perfume?.published ?? true)
+  const [importSources, setImportSources] = useState(perfume?.importSources ?? [])
   const [notes, setNotes] = useState(() => perfume?.notes?.map((group) => group.join(', ')) ?? ['', '', ''])
   const [occasions, setOccasions] = useState(perfume?.occasions.join(', ') ?? '')
   const [images, setImages] = useState(() => perfume ? [perfume.image, ...(perfume.gallery ?? [])] : [])
@@ -136,6 +142,38 @@ export function AdminEditor({ perfume, catalog, busy, saveError, onSave, onCance
     setVariants((current) => current.map((variant) => variant.id === id ? { ...variant, ...patch } : variant))
   }
 
+  function importCurrent(targetId: string): ImportValues {
+    const variant = variants.find(({ id }) => id === targetId)
+    const effective = variant?.notes.some((value) => value.trim()) ? variant.notes : notes
+    return { name, brand, description: variant?.description || description, profile, gender, occasions, top: effective[0], middle: effective[1], base: effective[2] }
+  }
+
+  function applyImport(record: FragranceSuggestion, targetId: string, changes: Partial<ImportValues>) {
+    const target = variants.find(({ id }) => id === targetId)
+    const variantFields: ImportField[] = ['description', 'top', 'middle', 'base']
+    if (Object.keys(changes).some((key) => variantFields.includes(key as ImportField)) && (!target || target.concentration !== record.supportedConcentration)) return
+    if (changes.name !== undefined) setName(changes.name)
+    if (changes.brand !== undefined) setBrand(changes.brand)
+    if (changes.profile && profiles.includes(changes.profile as Perfume['profile'])) setProfile(changes.profile as Perfume['profile'])
+    if (changes.gender && genders.includes(changes.gender as Perfume['gender'])) setGender(changes.gender as Perfume['gender'])
+    if (changes.occasions !== undefined) setOccasions(changes.occasions)
+    setTouchedDefaults((previous) => [...new Set([...previous, ...Object.keys(changes) as ImportField[]])])
+    if (target) {
+      const current = importCurrent(targetId)
+      patchVariant(targetId, {
+        ...(changes.description !== undefined ? { description: changes.description } : {}),
+        ...(['top', 'middle', 'base'].some((key) => changes[key as ImportField] !== undefined) ? {
+          notes: [changes.top ?? current.top, changes.middle ?? current.middle, changes.base ?? current.base],
+        } : {}),
+      })
+    }
+    setImportSources((previous) => [...previous, {
+      provider: '10ml', id: record.id, url: 'https://10ml.com/perfume-api', importedAt: new Date().toISOString(),
+      concentration: record.concentration, fields: Object.keys(changes) as ImportField[],
+    }])
+    setError('')
+  }
+
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
@@ -165,7 +203,7 @@ export function AdminEditor({ perfume, catalog, busy, saveError, onSave, onCance
     for (let suffix = 2; !perfume && catalog.some((item) => item.id === id); suffix++) id = `${baseSlug}-${suffix}`
     setError('')
     onSave({
-      id, name: cleanedName, brand: cleanedBrand, description: description.trim(), profile, gender, available, published,
+      id, name: cleanedName, brand: cleanedBrand, description: description.trim(), profile, gender, available, published, importSources,
       image: images[0], gallery: images.slice(1), notes: toNotes(notes), occasions: splitTags(occasions),
       variants: variants.map((variant) => {
         const original = perfume?.variants.find(({ id }) => id === variant.id)
@@ -186,17 +224,21 @@ export function AdminEditor({ perfume, catalog, busy, saveError, onSave, onCance
 
   return <form className="admin-editor" onSubmit={save}>
     <div className="contents" inert={busy}>
+    <FragranceImporter listingQuery={[brand.trim(), name.trim()].filter(Boolean).join(' ')} targets={variants} getCurrent={importCurrent} untouchedDefaults={perfume ? [] : (['profile', 'gender'] as ImportField[]).filter((field) => !touchedDefaults.includes(field))} onApply={applyImport} />
     <EditorSection title="Listing details">
       <RequiredFieldsHint />
       <div className="form-grid">
         <label className="field"><RequiredLabel>Perfume name</RequiredLabel><input required value={name} maxLength={80} onChange={(event) => setName(event.target.value)} /></label>
         <label className="field"><RequiredLabel>Brand</RequiredLabel><input required value={brand} maxLength={80} onChange={(event) => setBrand(event.target.value)} /></label>
-        <label className="field"><RequiredLabel>Scent profile</RequiredLabel><select required value={profile} onChange={(event) => setProfile(event.target.value as Perfume['profile'])}>{profiles.map((value) => <option key={value}>{value}</option>)}</select></label>
-        <label className="field"><RequiredLabel>Gender</RequiredLabel><select required value={gender} onChange={(event) => setGender(event.target.value as Perfume['gender'])}>{genders.map((value) => <option key={value}>{value}</option>)}</select></label>
+        <label className="field"><RequiredLabel>Scent profile</RequiredLabel><select required value={profile} onChange={(event) => { setProfile(event.target.value as Perfume['profile']); setTouchedDefaults((previous) => [...previous, 'profile']) }}>{profiles.map((value) => <option key={value}>{value}</option>)}</select></label>
+        <label className="field"><RequiredLabel>Gender</RequiredLabel><select required value={gender} onChange={(event) => { setGender(event.target.value as Perfume['gender']); setTouchedDefaults((previous) => [...previous, 'gender']) }}>{genders.map((value) => <option key={value}>{value}</option>)}</select></label>
         <label className="field form-wide">Description<textarea rows={3} value={description} maxLength={1500} onChange={(event) => setDescription(event.target.value)} /></label>
       </div>
       <label className="switch-label"><input type="checkbox" checked={available} onChange={(event) => setAvailable(event.target.checked)} /> Make listing orderable</label>
       {perfume && <label className="switch-label"><input type="checkbox" checked={published} onChange={(event) => setPublished(event.target.checked)} /> Show on the storefront</label>}
+      {importSources.length > 0 && <div className="import-history"><FragranceCredit /><p className="muted">Imported details remain editable. Looking up a perfume again only changes fields you select.</p>
+        <details><summary>Import history</summary><ul>{importSources.map((source, index) => <li key={index}>{source.id} · {source.concentration || 'Unspecified concentration'} · {new Date(source.importedAt).toLocaleDateString()} · {source.fields.join(', ')}</li>)}</ul></details>
+      </div>}
     </EditorSection>
     <EditorSection title="Shared photos and notes">
       <PhotoEditor label="Listing photos" images={images} required onChange={setImages} onStage={stagePhoto} />
