@@ -1,4 +1,4 @@
-import { lookupUrl, normalizeLookup, parseLookupRequest } from '../_shared/fragrance.ts'
+import { lookupUrl, mapConcentration, mapProfile, normalizeLookup, parseLookupRequest } from '../_shared/fragrance.ts'
 import type { LookupResult } from '../_shared/fragrance.ts'
 
 type Dependencies = {
@@ -38,12 +38,21 @@ export function createLookupHandler(deps: Dependencies) {
       const url = lookupUrl(input), key = url.toString()
       // A cache outage must not prevent staff from editing or looking up a perfume.
       const cached = await deps.readCache(key).catch(() => null)
-      if (cached) return reply(cached)
+      if (cached) return reply({ ...cached, results: cached.results.map((record) => ({
+        ...record, supportedConcentration: mapConcentration(record.concentration), profile: mapProfile(record.family),
+      })) })
       let response: Response
       try {
         response = await deps.fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(12_000), redirect: 'error' })
       } catch {
         return reply({ error: '10ML is unavailable or took too long. Try again, or enter details manually.' }, 502)
+      }
+      if (response.status === 400 && input.kind === 'search') {
+        const body = await response.json().catch(() => null)
+        if (body?.error?.code === 'invalid_request' && typeof body.error.message === 'string'
+          && body.error.message.includes('not covered by the 10ML Fragrance Index')) {
+          return reply({ error: 'This brand or perfume is not covered by 10ML. Try a different search.' }, 400)
+        }
       }
       if (!response.ok) return reply({ error: response.status === 429 ? '10ML is busy. Try again shortly, or enter details manually.' : '10ML could not load this perfume. Search again, or enter details manually.' }, response.status === 429 ? 429 : 502)
       let result: LookupResult

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ChevronDown, Droplets, Flower2, Leaf, Search, SlidersHorizontal, Sun } from 'lucide-react'
-import { concentrations, effectiveNotes, formatPrice, genders, isOrderable, profiles, startingPrice } from './catalog'
+import { effectiveNotes, formatPrice, genders, isOrderable, profiles, startingPrice } from './catalog'
+import { concentrationOptions, concentrationsMatch } from '../supabase/functions/_shared/fragrance'
 import type { StorefrontPerfume } from './catalog'
 import { Modal } from './Modal'
 import { RouteLink } from './navigation'
@@ -17,7 +18,7 @@ function matchingVariants(perfume: StorefrontPerfume, params: URLSearchParams) {
   const maxPrice = Number(params.get('maxPrice'))
   const hasPriceLimit = Number.isFinite(maxPrice) && maxPrice > 0
   return perfume.variants.filter((variant) => (
-    matchesChoice(params, 'concentration', [variant.concentration])
+    (params.getAll('concentration').length === 0 || params.getAll('concentration').some((choice) => concentrationsMatch(choice, variant.concentration)))
     && matchesChoice(params, 'note', effectiveNotes(perfume, variant).flat())
     && (!hasPriceLimit || variant.sizes.some(({ centavos }) => centavos <= Math.round(maxPrice * 100)))
   ))
@@ -59,7 +60,7 @@ export function ShopPage({ catalog, status, onRetry }: {
   const filterGroups = [
     { key: 'availability', label: 'Availability', options: ['Available', 'Unavailable'] },
     { key: 'note', label: 'Fragrance notes', options: [...new Set(catalog.flatMap((perfume) => perfume.variants.flatMap((variant) => effectiveNotes(perfume, variant).flat())))].sort() },
-    { key: 'concentration', label: 'Concentration', options: concentrations },
+    { key: 'concentration', label: 'Concentration', options: concentrationOptions(catalog.flatMap((perfume) => perfume.variants.map((variant) => variant.concentration))) },
     { key: 'gender', label: 'Gender', options: genders },
     { key: 'occasion', label: 'Occasion', options: [...new Set(catalog.flatMap(({ occasions }) => occasions))].sort() },
   ]

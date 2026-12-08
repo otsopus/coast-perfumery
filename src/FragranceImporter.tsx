@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
-import { applySelectedFields, defaultImportFields, importValues } from '../supabase/functions/_shared/fragrance'
+import { applySelectedFields, concentrationOptions, concentrationsMatch, defaultImportFields, importValues, mapConcentration } from '../supabase/functions/_shared/fragrance'
 import type { FragranceSuggestion, ImportField, LookupRequest, LookupResult } from '../supabase/functions/_shared/fragrance'
 import { FragranceCredit } from './FragranceCredit'
 import { lookupFragrances } from './fragranceLookup'
@@ -17,29 +17,30 @@ type Target = { id: string; concentration: string }
 export function FragranceImporter({ listingQuery, targets, getCurrent, untouchedDefaults, onApply }: {
   listingQuery: string; targets: Target[]; getCurrent: (targetId: string) => ImportValues
   untouchedDefaults: ImportField[]
-  onApply: (record: FragranceSuggestion, targetId: string, changes: Partial<ImportValues>) => void
+  onApply: (record: FragranceSuggestion, concentration: string, changes: Partial<ImportValues>) => void
 }) {
   const [query, setQuery] = useState(listingQuery)
   const [result, setResult] = useState<LookupResult | null>(null)
   const [searchedQuery, setSearchedQuery] = useState('')
   const [preview, setPreview] = useState<FragranceSuggestion | null>(null)
-  const [targetId, setTargetId] = useState('')
+  const [concentration, setConcentration] = useState('')
   const [selected, setSelected] = useState<ImportField[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const request = useRef<AbortController | null>(null)
   useEffect(() => () => request.current?.abort(), [])
-  const target = targets.find(({ id }) => id === targetId)
-  const matches = !!preview?.supportedConcentration && target?.concentration === preview.supportedConcentration
-  const current = getCurrent(targetId)
+  const target = targets.find((target) => concentrationsMatch(target.concentration, concentration))
+  const matches = concentrationsMatch(concentration, preview?.concentration)
+  const choices = concentrationOptions([...targets.map((target) => target.concentration), preview?.concentration ?? ''])
+  const current = getCurrent(target?.id ?? '')
   const values = preview ? importValues(preview) : {}
   const changes = preview ? applySelectedFields(current, preview, selected, matches) : {}
 
-  function selectTarget(record: FragranceSuggestion, id: string) {
-    setTargetId(id)
-    const matches = targets.find((target) => target.id === id)?.concentration === record.supportedConcentration && !!record.supportedConcentration
-    setSelected(defaultImportFields(getCurrent(id), record, matches, untouchedDefaults))
+  function selectTarget(record: FragranceSuggestion, label: string) {
+    setConcentration(label)
+    const target = targets.find((target) => concentrationsMatch(target.concentration, label))
+    setSelected(defaultImportFields(getCurrent(target?.id ?? ''), record, concentrationsMatch(label, record.concentration), untouchedDefaults))
   }
 
   async function lookup(input: Extract<LookupRequest, { kind: 'search' }>) {
@@ -62,7 +63,7 @@ export function FragranceImporter({ listingQuery, targets, getCurrent, untouched
     // Search already requests format=detailed. Keep the selected record's snapshot:
     // 10ML's detail endpoint can resolve an EDT ID to a different EDP record.
     setError(''); setMessage(''); setPreview(record)
-    selectTarget(record, targets.find(({ concentration }) => concentration === record.supportedConcentration)?.id ?? '')
+    selectTarget(record, mapConcentration(record.concentration) ?? '')
   }
 
   function changeQuery(value: string) {
@@ -98,11 +99,12 @@ export function FragranceImporter({ listingQuery, targets, getCurrent, untouched
     {preview && <div className="lookup-preview">
       <h3>Review {preview.name}</h3>
       <p>{preview.brand} · {preview.concentration || 'Concentration not listed'} · {preview.family || 'Family not listed'}</p>
-      <label className="field">Import description and notes into<select value={target?.id ?? ''} onChange={(event) => selectTarget(preview, event.target.value)}>
+      <label className="field">Import description and notes into<select value={concentration} onChange={(event) => selectTarget(preview, event.target.value)}>
         <option value="">Choose a matching concentration</option>
-        {targets.map((target) => <option value={target.id} key={target.id} disabled={!preview.supportedConcentration || target.concentration !== preview.supportedConcentration}>{target.concentration}</option>)}
+        {choices.map((choice) => <option value={choice} key={choice} disabled={!concentrationsMatch(choice, preview.concentration)}>{choice}</option>)}
       </select></label>
-      {!matches && <p className="notice">{preview.supportedConcentration ? `Add or select an ${preview.supportedConcentration} concentration below to import its description and notes.` : 'This concentration is not supported by your catalog. You can import the shared fields and enter concentration details manually.'}</p>}
+      {matches && !target && <p className="muted">Applying these details will set up {concentration}. Enter its stock and decant prices below before saving.</p>}
+      {!matches && <p className="notice">10ML has not supplied a usable concentration. Verify and enter the concentration and its details manually below.</p>}
       {!preview.profile && <p className="notice">Choose the scent profile manually below; “{preview.family || 'Unknown'}” has no automatic mapping.</p>}
       <p className="muted">Empty fields and untouched defaults on new listings are selected automatically. Select any other existing field only when you want to replace it. Description and notes apply to the selected concentration.</p>
       <div className="lookup-table-wrap">
@@ -115,7 +117,7 @@ export function FragranceImporter({ listingQuery, targets, getCurrent, untouched
         </table>
       </div>
       <button type="button" className="secondary-button" disabled={!Object.keys(changes).length} onClick={() => {
-        onApply(preview, targetId, changes)
+        onApply(preview, concentration, changes)
         setPreview(null)
         setMessage(`Applied ${Object.keys(changes).length} field${Object.keys(changes).length === 1 ? '' : 's'}. Review the form below, then save your listing.`)
       }}>Apply selected fields</button>

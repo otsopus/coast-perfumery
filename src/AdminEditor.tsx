@@ -2,19 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { ImagePlus, Plus, Trash2 } from 'lucide-react'
 import { catalogImageUrl, concentrations, defaultOccasions, effectiveNotes, genders, profiles, samplePhotos } from './catalog'
-import type { Notes, Perfume, Variant } from './catalog'
+import type { Notes, Perfume } from './catalog'
 import { RequiredFieldsHint, RequiredLabel } from './FormLabels'
 import type { StaffListing, StaffListingDraft } from './supabase'
 import { FragranceImporter } from './FragranceImporter'
 import type { ImportValues } from './FragranceImporter'
 import { FragranceCredit } from './FragranceCredit'
 import type { FragranceSuggestion, ImportField } from '../supabase/functions/_shared/fragrance'
-
-type SizeDraft = { id: string; volume: string; price: string }
-type VariantDraft = {
-  id: string; concentration: Variant['concentration']; available: boolean; stock: string
-  description: string; notes: string[]; images: string[]; sizes: SizeDraft[]
-}
+import { concentrationKey, concentrationOptions, concentrationsMatch, mapConcentration } from '../supabase/functions/_shared/fragrance'
+import { applyVariantImport, newVariant } from './variantDraft'
+import type { VariantDraft } from './variantDraft'
 
 const nextId = () => crypto.randomUUID()
 const noteLabels = ['Top notes', 'Middle notes', 'Base notes']
@@ -94,10 +91,6 @@ function EditorSection({ title, children }: { title: string; children: ReactNode
   return <section className="panel editor-section"><h2>{title}</h2>{children}</section>
 }
 
-function newVariant(concentration: Variant['concentration'] = 'EDP'): VariantDraft {
-  return { id: nextId(), concentration, available: true, stock: '0', description: '', notes: ['', '', ''], images: [], sizes: [{ id: nextId(), volume: '2', price: '' }] }
-}
-
 export function AdminEditor({ perfume, catalog, busy, saveError, onSave, onCancel }: {
   perfume?: StaffListing; catalog: Perfume[]; busy: boolean; saveError: string
   onSave: (perfume: StaffListingDraft, files: ReadonlyMap<string, File>) => void; onCancel: () => void
@@ -118,7 +111,7 @@ export function AdminEditor({ perfume, catalog, busy, saveError, onSave, onCance
     id: variant.id, concentration: variant.concentration, available: variant.available, stock: String(variant.remainingMl),
     description: variant.description ?? '', notes: variant.notes?.map((group) => group.join(', ')) ?? ['', '', ''],
     images: variant.images ?? [], sizes: variant.sizes.map((size) => ({ id: size.id, volume: String(size.ml), price: String(size.centavos / 100) })),
-  })) ?? [newVariant()])
+  })) ?? [newVariant('EDP', true)])
   const [error, setError] = useState('')
   const files = useRef(new Map<string, File>())
   useEffect(() => {
@@ -136,10 +129,11 @@ export function AdminEditor({ perfume, catalog, busy, saveError, onSave, onCance
   }
   const noteSuggestions = [...new Set(catalog.flatMap((item) => item.variants.flatMap((variant) => effectiveNotes(item, variant).flat())))].sort()
   const occasionSuggestions = [...new Set([...defaultOccasions, ...catalog.flatMap((item) => item.occasions)])].sort()
-  const freeConcentration = concentrations.find((concentration) => !variants.some((variant) => variant.concentration === concentration))
+  const knownConcentrations = concentrationOptions([...catalog.flatMap((item) => item.variants.map((variant) => variant.concentration)), ...variants.map((variant) => variant.concentration)])
+  const freeConcentration = concentrations.find((concentration) => !variants.some((variant) => concentrationsMatch(variant.concentration, concentration)))
 
   function patchVariant(id: string, patch: Partial<VariantDraft>) {
-    setVariants((current) => current.map((variant) => variant.id === id ? { ...variant, ...patch } : variant))
+    setVariants((current) => current.map((variant) => variant.id === id ? { ...variant, ...patch, placeholder: false } : variant))
   }
 
   function importCurrent(targetId: string): ImportValues {
@@ -148,24 +142,19 @@ export function AdminEditor({ perfume, catalog, busy, saveError, onSave, onCance
     return { name, brand, description: variant?.description || description, profile, gender, occasions, top: effective[0], middle: effective[1], base: effective[2] }
   }
 
-  function applyImport(record: FragranceSuggestion, targetId: string, changes: Partial<ImportValues>) {
-    const target = variants.find(({ id }) => id === targetId)
+  function applyImport(record: FragranceSuggestion, concentration: string, changes: Partial<ImportValues>) {
+    const label = mapConcentration(concentration)
+    const target = variants.find((variant) => concentrationsMatch(variant.concentration, label))
     const variantFields: ImportField[] = ['description', 'top', 'middle', 'base']
-    if (Object.keys(changes).some((key) => variantFields.includes(key as ImportField)) && (!target || target.concentration !== record.supportedConcentration)) return
+    if (Object.keys(changes).some((key) => variantFields.includes(key as ImportField)) && !concentrationsMatch(label, record.concentration)) return
     if (changes.name !== undefined) setName(changes.name)
     if (changes.brand !== undefined) setBrand(changes.brand)
     if (changes.profile && profiles.includes(changes.profile as Perfume['profile'])) setProfile(changes.profile as Perfume['profile'])
     if (changes.gender && genders.includes(changes.gender as Perfume['gender'])) setGender(changes.gender as Perfume['gender'])
     if (changes.occasions !== undefined) setOccasions(changes.occasions)
     setTouchedDefaults((previous) => [...new Set([...previous, ...Object.keys(changes) as ImportField[]])])
-    if (target) {
-      const current = importCurrent(targetId)
-      patchVariant(targetId, {
-        ...(changes.description !== undefined ? { description: changes.description } : {}),
-        ...(['top', 'middle', 'base'].some((key) => changes[key as ImportField] !== undefined) ? {
-          notes: [changes.top ?? current.top, changes.middle ?? current.middle, changes.base ?? current.base],
-        } : {}),
-      })
+    if (label && concentrationsMatch(label, record.concentration)) {
+      setVariants((current) => applyVariantImport(current, label, changes, notes, target?.id))
     }
     setImportSources((previous) => [...previous, {
       provider: '10ml', id: record.id, url: 'https://10ml.com/perfume-api', importedAt: new Date().toISOString(),
@@ -183,8 +172,8 @@ export function AdminEditor({ perfume, catalog, busy, saveError, onSave, onCance
       setError('Enter a name and brand, then add a cover photo.')
       return
     }
-    if (!variants.length || new Set(variants.map(({ concentration }) => concentration)).size !== variants.length) {
-      setError('Add at least one concentration and keep concentration names unique.')
+    if (!variants.length || variants.some(({ concentration }) => !mapConcentration(concentration)) || new Set(variants.map(({ concentration }) => concentrationKey(concentration))).size !== variants.length) {
+      setError('Enter a concentration label of up to 80 characters for each variant and keep labels unique.')
       return
     }
     for (const variant of variants) {
@@ -209,7 +198,7 @@ export function AdminEditor({ perfume, catalog, busy, saveError, onSave, onCance
         const original = perfume?.variants.find(({ id }) => id === variant.id)
         return {
           id: variant.id,
-          concentration: variant.concentration, available: variant.available, remainingMl: Number(variant.stock),
+          concentration: original?.concentration ?? mapConcentration(variant.concentration)!, available: variant.available, remainingMl: Number(variant.stock),
           description: variant.description.trim() || undefined, notes: variant.notes.some((value) => value.trim()) ? toNotes(variant.notes) : undefined,
           images: variant.images.length ? variant.images : undefined,
           sizes: variant.sizes.map(({ id: sizeId, volume, price }) => {
@@ -249,9 +238,9 @@ export function AdminEditor({ perfume, catalog, busy, saveError, onSave, onCance
       {variants.map((variant) => <fieldset className="variant-editor" key={variant.id}>
         <legend>{variant.concentration} variant</legend>
         <div className="form-grid">
-          <label className="field"><RequiredLabel>Concentration</RequiredLabel><select required value={variant.concentration} disabled={perfume?.variants.some(({ id }) => id === variant.id)} onChange={(event) => patchVariant(variant.id, { concentration: event.target.value as Variant['concentration'] })}>
-            {concentrations.map((value) => <option key={value} disabled={variants.some((other) => other.id !== variant.id && other.concentration === value)}>{value}</option>)}
-          </select></label>
+          <label className="field"><RequiredLabel>Concentration</RequiredLabel><input required list={`concentrations-${variant.id}`} value={variant.concentration} maxLength={80} placeholder="Choose or enter a concentration" disabled={perfume?.variants.some(({ id }) => id === variant.id)} onChange={(event) => patchVariant(variant.id, { concentration: event.target.value })} />
+            <datalist id={`concentrations-${variant.id}`}>{knownConcentrations.filter((value) => !variants.some((other) => other.id !== variant.id && concentrationsMatch(other.concentration, value))).map((value) => <option key={value} value={value} />)}</datalist>
+          </label>
           {perfume?.variants.some(({ id }) => id === variant.id)
             ? <p className="notice">Remaining volume is managed in Inventory.</p>
             : <label className="field"><RequiredLabel>Initial stock (mL)</RequiredLabel><input required type="number" min="0" step="0.01" value={variant.stock} onChange={(event) => patchVariant(variant.id, { stock: event.target.value })} /></label>}
@@ -273,7 +262,7 @@ export function AdminEditor({ perfume, catalog, busy, saveError, onSave, onCance
         </details>
         {variants.length > 1 && <button type="button" className="danger-text" onClick={() => setVariants(variants.filter(({ id }) => id !== variant.id))}>Remove {variant.concentration} variant</button>}
       </fieldset>)}
-      {freeConcentration && <button className="secondary-button" type="button" onClick={() => setVariants([...variants, newVariant(freeConcentration)])}><Plus size={16} /> Add concentration</button>}
+      <button className="secondary-button" type="button" onClick={() => setVariants([...variants, newVariant(freeConcentration ?? '')])}><Plus size={16} /> Add concentration</button>
     </EditorSection>
     </div>
     {(error || saveError) && <p className="notice field-error" role="alert">{error || saveError}</p>}
