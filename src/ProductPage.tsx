@@ -90,9 +90,15 @@ export function ProductPage({ perfume, lines, limits, status, onRetry, onAdd }: 
           <CartAvailabilityNotice status={status} onRetry={onRetry} />
           {status === 'ready' && maximum < 1 && !feedback && <p className="muted">Try another size or concentration, or adjust items already in your cart.</p>}
           {feedback && <div className="success-message" role="status"><Check size={18} /> <span>{feedback}</span> <RouteLink to="/cart">View cart</RouteLink></div>}
-          <dl className="notes-panel" aria-label="Fragrance notes pyramid">{['Top', 'Middle', 'Base'].map((label, index) => (
-            <div className="notes-tier" key={label}><dt>{label} notes</dt><dd>{notes[index].join(', ') || '—'}</dd></div>
-          ))}</dl>
+          <section className="fragrance-notes" aria-labelledby="fragrance-notes-title">
+            <h2 id="fragrance-notes-title">Fragrance pyramid</h2>
+            <dl className="notes-panel">{['Top', 'Middle', 'Base'].map((label, index) => (
+              <div className="notes-tier" key={label}>
+                <dt><span>{label}</span>{' '}<span>notes</span></dt>
+                <dd><span className="notes-copy">{notes[index].join(', ') || '—'}</span></dd>
+              </div>
+            ))}</dl>
+          </section>
           {!!perfume.importSources?.length && <FragranceCredit />}
         </section>
       </div>
